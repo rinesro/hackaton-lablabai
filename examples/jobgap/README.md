@@ -55,6 +55,8 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
+**No GPU?** Try it in Google Colab with [`notebooks/jobgap_colab.ipynb`](notebooks/jobgap_colab.ipynb).
+
 ---
 
 ## Environment Variables
