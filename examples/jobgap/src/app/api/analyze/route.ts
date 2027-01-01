@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { JdFormSchema } from "@/lib/jdSchema";
 import { buildPrompt } from "@/lib/prompt";
-import { analyzeWithGemini, GeminiBusyError } from "@/lib/gemini";
+import { analyze, AiBusyError } from "@/lib/ai";
 import { validateJd } from "@/lib/validateJd";
 
 const RequestSchema = z.object({
@@ -44,19 +44,19 @@ export async function POST(req: NextRequest) {
   }
   // warnings are informational — not returned to client from API
 
-  // 3. Call Gemini
+  // 3. Call the AI provider
   const prompt = buildPrompt({ cv, jd, locale });
   let llmResult;
   try {
-    llmResult = await analyzeWithGemini(prompt);
+    llmResult = await analyze(prompt);
   } catch (err) {
-    if (err instanceof GeminiBusyError) {
+    if (err instanceof AiBusyError) {
       return NextResponse.json(
         { error: "The AI service is busy right now. Please try again in a minute." },
         { status: 503 }
       );
     }
-    const msg = err instanceof Error ? err.message : "Gemini call failed";
+    const msg = err instanceof Error ? err.message : "AI call failed";
     return NextResponse.json({ error: msg }, { status: 502 });
   }
 

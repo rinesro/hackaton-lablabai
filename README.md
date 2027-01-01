@@ -88,7 +88,7 @@ The same skill was run on two repositories with very different stacks to show th
 ### Example 2: JobGap (Next.js + TypeScript)
 
 - **Repo:** [`examples/jobgap/`](examples/jobgap/), a skill-gap analyzer and job application tracker built by the author
-- **Stack:** Next.js App Router, React, Tailwind CSS, Zod, Google Gemini API, Jest
+- **Stack:** Next.js App Router, React, Tailwind CSS, Zod, Ollama (Gemma 4) with optional Gemini/OpenRouter fallback, Jest
 - **Docs:** [`examples/jobgap/docs/`](examples/jobgap/docs/)
 - **Site:** [`examples/jobgap/index.html`](examples/jobgap/index.html)
 - **Sample starter tasks generated:** salary range field in the tracker, clearer analyzer error messages, color-coded match score badge, CSV export, retry feedback during analysis

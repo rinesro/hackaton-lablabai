@@ -19,7 +19,7 @@ Supports CVs in English and Indonesian. UI in English.
 5. JD is a structured form: job_title, company, requirements (REQUIRED),
    job_description, working_hours, benefits, other_info.
    Can be filled manually OR by uploading an image (PNG/JPG/JPEG, max
-   4 MB): Gemini extracts the posting into these fields for review.
+   4 MB): the AI extracts the posting into these fields for review.
 6. Validation before analysis (rule-based, no AI call), focused on the
    requirements field.
 7. Learning plan cards are clickable links to real learning resources.
@@ -29,8 +29,10 @@ Auth, PDF or DOCX upload, job-site scraping, payments, database backend.
 
 ## Stack
 Next.js (App Router, TypeScript) + Tailwind, zod, localStorage, recharts.
-AI: Gemini API called server-side via @google/genai.
-Env vars: GEMINI_API_KEY, GEMINI_MODEL, GEMINI_FALLBACK_MODEL.
+AI: local Ollama (Gemma 4) by default, called server-side. Optional cloud
+fallback: Gemini via @google/genai, OpenRouter free models.
+Env vars (all optional): AI_PROVIDER, OLLAMA_MODEL, OLLAMA_BASE_URL,
+OPENROUTER_API_KEY, OPENROUTER_MODEL, GEMINI_API_KEY, GEMINI_MODEL, GEMINI_FALLBACK_MODEL.
 Use structured output (JSON schema) so the response matches /lib/schema.ts.
 match_score is computed in code, not by the LLM.
 

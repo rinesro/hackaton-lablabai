@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { extractJdWithGemini, GeminiBusyError } from "@/lib/gemini";
+import { extractJd, AiBusyError } from "@/lib/ai";
 
 const MAX_BYTES = 4 * 1024 * 1024; // 4 MB
 
@@ -44,15 +44,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Image exceeds the 4 MB limit" }, { status: 400 });
   }
 
-  // Convert to base64 for the Gemini inlineData API
+  // Convert to base64 for the AI provider
   const arrayBuffer = await file.arrayBuffer();
   const base64 = Buffer.from(arrayBuffer).toString("base64");
 
   let jdForm;
   try {
-    jdForm = await extractJdWithGemini(base64, mimeType);
+    jdForm = await extractJd(base64, mimeType);
   } catch (err) {
-    if (err instanceof GeminiBusyError) {
+    if (err instanceof AiBusyError) {
       return NextResponse.json(
         { error: "The AI service is busy right now. Please try again in a minute." },
         { status: 503 }

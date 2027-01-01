@@ -24,7 +24,7 @@
 
 **Difficulty:** Easy
 
-**Why it's a good first task:** Error handling UX is often neglected but high-value. You will trace the error path from `GeminiBusyError` in `src/lib/gemini.ts` through `src/app/api/analyze/route.ts` to the UI in `src/app/page.tsx`.
+**Why it's a good first task:** Error handling UX is often neglected but high-value. You will trace the error path from `AiBusyError` in `src/lib/ai.ts` through `src/app/api/analyze/route.ts` to the UI in `src/app/page.tsx`.
 
 **Files to touch:**
 - `src/app/page.tsx` — Render friendlier error text based on HTTP status code
@@ -32,7 +32,7 @@
 
 **What to do:**
 - Identify where `setError()` is called in `page.tsx` after a failed `/api/analyze` request
-- Map the 503 response (Gemini busy) to: "The AI is overloaded — please retry in 30 seconds."
+- Map the 503 response (AI busy) to: "The AI is overloaded — please retry in 30 seconds."
 - Map the 422 response to: "Your job description is incomplete. Check the Requirements field."
 - Map unexpected errors to a generic fallback message with a suggestion to check the API key
 - Test each path by temporarily returning different status codes in `route.ts` during development
@@ -90,7 +90,7 @@
 
 **What to do:**
 - Modify `callGeminiWithRetry()` in `gemini.ts` to return `{ result: LLMAnalysis, attempts: number }` instead of bare `LLMAnalysis`
-- Update `analyzeWithGemini()` and `route.ts` to propagate `attempts` and include it in the JSON response body
+- Update `analyzeWithGemini()`, `analyze()` in `ai.ts` and `route.ts` to propagate `attempts` and include it in the JSON response body
 - In `page.tsx`, while loading, display "Analyzing… (Attempt 1/3)" updating as the response arrives
 - Update `gemini.test.ts` to assert on the returned `attempts` count
 - Run `npm test` to ensure the retry and fallback tests still pass

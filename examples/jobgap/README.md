@@ -17,7 +17,7 @@ close it.
 
 | Feature | Description |
 |---|---|
-| **Skill Gap Analyzer** | Upload or paste your CV + a job description. Gemini returns matched skills, missing skills with priority, and a learning plan (≤ 5 steps). Match score is computed server-side from the skill lists. |
+| **Skill Gap Analyzer** | Upload or paste your CV + a job description. The AI returns matched skills, missing skills with priority, and a learning plan (≤ 5 steps). Match score is computed server-side from the skill lists. |
 | **Application Tracker** | Log every application (company, role, date, CV version, status). Change status inline. Delete rows. All data is stored in your browser's `localStorage`. |
 | **Dashboard** | Overall response rate (responded + interview ÷ total) and a bar chart of response rate per CV version. |
 
@@ -30,7 +30,7 @@ Supports CVs written in **English or Indonesian**. UI is in English.
 ### Prerequisites
 
 - Node.js ≥ 18
-- A [Gemini API key](https://aistudio.google.com/app/apikey) (free tier works)
+- [Ollama](https://ollama.com) with the Gemma 4 model (free, runs on your machine, no key and no quota), or a cloud API key (see below)
 
 ### Steps
 
@@ -42,11 +42,12 @@ cd jobgap
 # 2. Install dependencies
 npm install
 
-# 3. Set env vars
-cp .env.local.example .env.local   # or create .env.local manually
-# Required:  GEMINI_API_KEY=<your-key>
-# Optional:  GEMINI_MODEL=gemini-3.6-flash          (default)
-#            GEMINI_FALLBACK_MODEL=gemini-2.0-flash-lite
+# 3. Download the local AI model (default tag, just under 10 GB)
+ollama pull gemma4
+# Smaller machine: ollama pull gemma4:e2b, then set OLLAMA_MODEL=gemma4:e2b
+
+# Optional: change provider or add a cloud fallback
+cp .env.local.example .env.local
 
 # 4. Start the dev server
 npm run dev
@@ -60,12 +61,23 @@ Open [http://localhost:3000](http://localhost:3000).
 
 | Variable | Required | Description |
 |---|---|---|
-| `GEMINI_API_KEY` | ✅ Yes | Google Gemini API key. Never commit this value. |
-| `GEMINI_MODEL` | No | Primary model name (default: `gemini-3.6-flash`). |
-| `GEMINI_FALLBACK_MODEL` | No | Fallback model tried once if primary exhausts 3 retries (e.g. `gemini-2.0-flash-lite`). |
+| `AI_PROVIDER` | No | Comma-separated order, e.g. `ollama` or `gemini,openrouter`. Unset: Ollama, then each cloud provider with a key. |
+| `OLLAMA_MODEL` | No | Local model (default: `gemma4`). It must support images for JD upload. |
+| `OLLAMA_BASE_URL` | No | Ollama address (default: `http://localhost:11434`). |
+| `GEMINI_API_KEY` | For Gemini | Google Gemini API key. Never commit this value. |
+| `GEMINI_MODEL` | No | Primary model name (default: `gemini-3.5-flash-lite`). |
+| `GEMINI_FALLBACK_MODEL` | No | Fallback model tried once if primary exhausts 3 retries. |
+| `OPENROUTER_API_KEY` | For OpenRouter | OpenRouter API key. Never commit this value. |
+| `OPENROUTER_MODEL` | No | Default: `openrouter/free`. |
 
 All variables must be placed in `.env.local` (git-ignored).
-They are only read server-side inside `lib/gemini.ts`.
+They are only read server-side inside `lib/ai.ts` and `lib/gemini.ts`.
+
+**Deploying (e.g. Vercel):** a hosted server cannot reach Ollama on your laptop, so set
+`GEMINI_API_KEY` or `OPENROUTER_API_KEY` there. Cloud free tiers do have daily quotas.
+
+**Privacy:** with Ollama the CV stays on your machine. Cloud providers receive the CV text, and
+free tiers may use it to improve their products. Set `AI_PROVIDER=ollama` to never use the cloud.
 
 ---
 
@@ -95,12 +107,15 @@ flowchart TD
     subgraph Lib
         Schema["lib/schema.ts\n(zod types)"]
         Prompt["lib/prompt.ts\n(prompt builder)"]
+        AiLib["lib/ai.ts\n(provider order + validation)"]
         GeminiLib["lib/gemini.ts\n(@google/genai + retry)"]
         Storage["lib/storage.ts\n(localStorage CRUD)"]
         Sample["lib/sample.ts\n(demo data)"]
     end
 
-    Gemini["Google Gemini API\n(primary + fallback model)"]
+    Ollama["Ollama, local\n(Gemma 4, default)"]
+    Gemini["Google Gemini API\n(optional fallback)"]
+    OR["OpenRouter free models\n(optional fallback)"]
     LS["localStorage"]
 
     Browser --> P1
@@ -113,7 +128,10 @@ flowchart TD
     P1 -- "POST /api/analyze" --> API
     API --> Prompt
     API --> Schema
-    API --> GeminiLib
+    API --> AiLib
+    AiLib --> Ollama
+    AiLib --> GeminiLib
+    AiLib --> OR
     GeminiLib -- "retry + backoff" --> Gemini
     Gemini --> GeminiLib
     AppF --> Storage
@@ -136,7 +154,7 @@ jobgap/
 │   │   │   └── page.tsx        # Application Tracker page
 │   │   └── api/
 │   │       └── analyze/
-│   │           └── route.ts    # Gemini server route
+│   │           └── route.ts    # AI server route
 │   ├── components/
 │   │   ├── AnalyzerForm.tsx
 │   │   ├── AnalysisResult.tsx
@@ -145,12 +163,14 @@ jobgap/
 │   │   └── Dashboard.tsx
 │   ├── lib/
 │   │   ├── schema.ts           # Zod schemas & TypeScript types
-│   │   ├── prompt.ts           # Gemini prompt builder
+│   │   ├── prompt.ts           # Prompt builder
+│   │   ├── ai.ts               # Provider order, Ollama + OpenRouter, validation
 │   │   ├── gemini.ts           # @google/genai client, retry, fallback
 │   │   ├── storage.ts          # localStorage helpers
 │   │   └── sample.ts           # Demo CV + JD text
 │   └── __tests__/
 │       ├── schema.test.ts
+│       ├── ai.test.ts
 │       ├── gemini.test.ts
 │       └── storage.test.ts
 ├── .env.local                  # API key (git-ignored)
@@ -165,8 +185,9 @@ jobgap/
 npm test
 ```
 
-31 tests across four suites:
+Main suites:
 
+- `ai.test.ts`: provider order, Ollama/OpenRouter requests, fallback, setup errors
 - `schema.test.ts` — zod `AnalyzeOutputSchema` (score range, priority enum, learning plan cap)
 - `gemini.test.ts` — retry/backoff, 400 no-retry, fallback model, `GeminiBusyError`
 - `storage.test.ts` — localStorage CRUD + response-rate logic

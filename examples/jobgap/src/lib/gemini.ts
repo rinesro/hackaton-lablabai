@@ -11,6 +11,9 @@ import { GoogleGenAI, Type } from "@google/genai";
 import type { Schema } from "@google/genai";
 import type { JdForm } from "./jdSchema";
 
+// Flash-Lite has the largest daily free quota of the Gemini models.
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+
 // ── Types ──────────────────────────────────────────────────────────────────
 
 export interface LLMAnalysis {
@@ -47,7 +50,7 @@ const RESPONSE_SCHEMA: Schema = {
         type: Type.OBJECT,
         properties: {
           skill: { type: Type.STRING },
-          priority: { type: Type.STRING },
+          priority: { type: Type.STRING, enum: ["high", "medium", "low"] },
         },
         required: ["skill", "priority"],
       },
@@ -147,7 +150,7 @@ export async function analyzeWithGemini(prompt: string): Promise<LLMAnalysis> {
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set");
 
   const primaryModel =
-    process.env.GEMINI_MODEL ?? "gemini-3.6-flash";
+    process.env.GEMINI_MODEL ?? DEFAULT_MODEL;
   const fallbackModel = process.env.GEMINI_FALLBACK_MODEL;
 
   // Try primary
@@ -196,7 +199,7 @@ const JD_RESPONSE_SCHEMA: Schema = {
              "workingHours", "benefits", "otherInfo"],
 };
 
-const JD_EXTRACT_PROMPT =
+export const JD_EXTRACT_PROMPT =
   "You are a job-posting parser. Extract only what is explicitly visible in this image. " +
   "Map the content into the JSON fields: jobTitle, company, requirements, description, " +
   "workingHours, benefits, otherInfo. " +
@@ -215,7 +218,7 @@ export async function extractJdWithGemini(
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set");
 
-  const primaryModel = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
+  const primaryModel = process.env.GEMINI_MODEL ?? DEFAULT_MODEL;
   const fallbackModel = process.env.GEMINI_FALLBACK_MODEL;
 
   async function attempt(model: string): Promise<JdForm> {

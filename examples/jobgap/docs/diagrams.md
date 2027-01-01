@@ -61,8 +61,8 @@ sequenceDiagram
     participant Page as page.tsx
     participant Route as POST /api/analyze
     participant Prompt as buildPrompt
-    participant Gemini as analyzeWithGemini
-    participant API as Gemini API
+    participant AI as analyze (lib/ai.ts)
+    participant API as Ollama / Gemini / OpenRouter
     participant Result as AnalysisResult
 
     User->>Page: Fill CV and JdForm, click Analyze
@@ -72,12 +72,12 @@ sequenceDiagram
     Route->>Route: validateJd server-side
     Route->>Prompt: buildPrompt({cv, jd, locale})
     Prompt-->>Route: prompt string
-    Route->>Gemini: analyzeWithGemini(prompt)
-    loop retry up to 3x on 429/503
-        Gemini->>API: generateContent(prompt, RESPONSE_SCHEMA)
-        API-->>Gemini: LLMAnalysis JSON
+    Route->>AI: analyze(prompt)
+    loop each provider until one gives a valid reply
+        AI->>API: prompt + JSON schema
+        API-->>AI: analysis JSON
     end
-    Gemini-->>Route: LLMAnalysis
+    AI-->>Route: validated analysis
     Route->>Route: computeMatchScore
     Route-->>Page: {match_score, matched_skills, missing_skills, learning_plan}
     Page->>Result: pass result prop

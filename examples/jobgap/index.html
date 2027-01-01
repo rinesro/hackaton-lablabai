@@ -234,7 +234,7 @@
 
 <header class="site-header">
   <h1>🚀 JobGap</h1>
-  <p>Onboarding Guide — Architecture · Diagrams · Setup · Starter Tasks</p>
+  <p>Onboarding Guide: Architecture · Diagrams · Setup · Starter Tasks</p>
 </header>
 
 <nav class="tabs-bar" role="tablist">
@@ -277,7 +277,7 @@ DOCS.architecture = `# Architecture — JobGap
 JobGap is a **skill-gap analyzer and application tracker** built for fresh graduates in Indonesia (youth unemployment ~16.89%). It helps users:
 
 - Identify the gap between their CV skills and a job description's requirements
-- Receive a prioritized learning plan from Google Gemini AI (≤ 5 steps)
+- Receive a prioritized learning plan from an AI model (≤ 5 steps)
 - Track every job application and monitor response rates by CV version
 - Supports CVs and JDs in both English and Indonesian
 
@@ -291,7 +291,7 @@ JobGap is a **skill-gap analyzer and application tracker** built for fresh gradu
 | **Language** | TypeScript 5 | Strict typing across all files |
 | **UI** | React 19.2.8 + Tailwind CSS 4 | Hooks-based state; utility-first styling |
 | **Validation** | Zod 4.6.5 | Runtime schema validation at API boundaries and storage |
-| **AI** | Google Gemini \`@google/genai\` 2.23.0 | Structured-JSON output; retry + fallback model pattern |
+| **AI** | Ollama (Gemma 4, local) by default; optional Google Gemini (\`@google/genai\` 2.23.0) and OpenRouter | Structured-JSON output; providers tried in order |
 | **Charting** | recharts 3.10.1 | Response-rate bar chart on Dashboard |
 | **Document parsing** | mammoth 1.12.3, unpdf 1.8.1 | Extract text from DOCX and PDF CV uploads |
 | **Storage** | Browser \`localStorage\` | No backend database; all tracker data persists per device |
@@ -337,9 +337,9 @@ JobGap is a **skill-gap analyzer and application tracker** built for fresh gradu
 
 | Route | File | Description |
 |---|---|---|
-| \`POST /api/analyze\` | \`analyze/route.ts\` | Main skill-gap endpoint. Validates input → builds prompt → calls Gemini → computes \`match_score\` → returns JSON |
+| \`POST /api/analyze\` | \`analyze/route.ts\` | Main skill-gap endpoint. Validates input → builds prompt → calls \`analyze()\` → computes \`match_score\` → returns JSON |
 | \`POST /api/extract-cv\` | \`extract-cv/route.ts\` | Accepts multipart CV file (DOCX/PDF); extracts plain text via mammoth/unpdf |
-| \`POST /api/extract-jd\` | \`extract-jd/route.ts\` | Accepts JD image (base64); calls \`extractJdWithGemini()\` to return structured JD fields |
+| \`POST /api/extract-jd\` | \`extract-jd/route.ts\` | Accepts JD image (base64); calls \`extractJd()\` to return structured JD fields |
 
 **Server-side library (\`src/lib/\`)**
 
@@ -347,8 +347,9 @@ JobGap is a **skill-gap analyzer and application tracker** built for fresh gradu
 |---|---|
 | \`schema.ts\` | Zod schemas: \`AnalyzeInputSchema\`, \`AnalyzeOutputSchema\`, \`ApplicationSchema\`, \`MissingSkillSchema\`, \`LearningStepSchema\` |
 | \`jdSchema.ts\` | Zod schema for \`JdForm\` (jobTitle, company, requirements, description, workingHours, benefits, otherInfo) |
-| \`validateJd.ts\` | Rule-based JD validation (blocking issues vs. warnings) before Gemini call |
-| \`prompt.ts\` | \`buildPrompt({ cv, jd, locale })\` — assembles the Gemini text prompt |
+| \`validateJd.ts\` | Rule-based JD validation (blocking issues vs. warnings) before the AI call |
+| \`prompt.ts\` | \`buildPrompt({ cv, jd, locale })\` — assembles the text prompt |
+| \`ai.ts\` | \`analyze()\`, \`extractJd()\`: try each provider in order (Ollama, Gemini, OpenRouter) and validate the reply with Zod |
 | \`gemini.ts\` | \`callGeminiWithRetry()\` (3 attempts, 1/2/4 s backoff), \`analyzeWithGemini()\` (primary + fallback), \`extractJdWithGemini()\` |
 | \`resources.ts\` | Learning-resource catalog referenced by the prompt |
 | \`skillKeywords.ts\` | Skill synonym mapping used during analysis |
@@ -401,7 +402,8 @@ examples/jobgap/
 │   │   ├── schema.ts                # Core Zod types
 │   │   ├── jdSchema.ts              # JdForm Zod schema
 │   │   ├── validateJd.ts            # Rule-based JD checks
-│   │   ├── prompt.ts                # Gemini prompt builder
+│   │   ├── prompt.ts                # Prompt builder
+│   │   ├── ai.ts                    # Provider order, Ollama + OpenRouter, validation
 │   │   ├── gemini.ts                # Gemini client + retry + fallback
 │   │   ├── storage.ts               # localStorage CRUD
 │   │   ├── LanguageContext.tsx      # i18n context
@@ -411,6 +413,7 @@ examples/jobgap/
 │   │   └── sample.ts                # Demo CV + JD data
 │   └── __tests__/
 │       ├── schema.test.ts
+│       ├── ai.test.ts
 │       ├── gemini.test.ts
 │       ├── storage.test.ts
 │       ├── extract-cv.test.ts
@@ -433,12 +436,12 @@ examples/jobgap/
 ### Primary Happy Path — Skill Gap Analysis
 
 \`\`\`
-User fills CV + JD  →  POST /api/analyze  →  Gemini API  →  AnalysisResult rendered
+User fills CV + JD  →  POST /api/analyze  →  AI provider  →  AnalysisResult rendered
 \`\`\`
 
 **Step-by-step:**
 
-1. **User Input** — The user pastes or uploads a CV via \`CvUpload\` and fills job details in \`JdForm\`. Optionally uploads a JD image, which triggers \`POST /api/extract-jd\` to have Gemini parse it into form fields.
+1. **User Input** — The user pastes or uploads a CV via \`CvUpload\` and fills job details in \`JdForm\`. Optionally uploads a JD image, which triggers \`POST /api/extract-jd\` to have the AI parse it into form fields.
 
 2. **Client-side validation** — On "Analyze" click, \`page.tsx\` calls \`validateJd(jd, cv)\` (rule-based checks). Blocking issues halt submission with inline errors; warnings are shown informally.
 
@@ -452,9 +455,9 @@ User fills CV + JD  →  POST /api/analyze  →  Gemini API  →  AnalysisResult
 
 5. **Prompt construction** — \`buildPrompt({ cv, jd, locale })\` converts JD fields to labeled text and embeds locale instructions.
 
-6. **Gemini call with retry** — \`analyzeWithGemini(prompt)\` calls \`callGeminiWithRetry()\` on the primary model (up to 3 attempts, exponential backoff at 1 s / 2 s / 4 s, jitter ±200 ms). Retries only on 429/503. On exhaustion, tries the fallback model once. On total failure, throws \`GeminiBusyError\` → HTTP 503.
+6. **AI call** — \`analyze(prompt)\` tries each provider from \`getProviders()\` in order: local Ollama first, then any cloud provider with a key. If all fail it throws \`AiBusyError\` → HTTP 503, or \`AiSetupError\` → HTTP 502 with a fix (for example "run ollama pull"). For Gemini, \`analyzeWithGemini(prompt)\` calls \`callGeminiWithRetry()\` on the primary model (up to 3 attempts, exponential backoff at 1 s / 2 s / 4 s, jitter ±200 ms). Retries only on 429/503. On exhaustion, tries the fallback model once. On total failure, throws \`GeminiBusyError\` and \`ai.ts\` moves to the next provider.
 
-7. **Structured response** — Gemini returns JSON enforced by \`RESPONSE_SCHEMA\`:
+7. **Structured response** — The provider returns JSON, which \`ai.ts\` validates with Zod:
    \`\`\`json
    { "matched_skills": [...], "missing_skills": [{"skill":"...","priority":"..."},...], "learning_plan": [{"skill":"...","action":"...","resource_type":"...","est_hours":0},...] }
    \`\`\`
@@ -535,8 +538,8 @@ sequenceDiagram
     participant Page as page.tsx
     participant Route as POST /api/analyze
     participant Prompt as buildPrompt
-    participant Gemini as analyzeWithGemini
-    participant API as Gemini API
+    participant AI as analyze (lib/ai.ts)
+    participant API as Ollama / Gemini / OpenRouter
     participant Result as AnalysisResult
 
     User->>Page: Fill CV and JdForm, click Analyze
@@ -546,12 +549,12 @@ sequenceDiagram
     Route->>Route: validateJd server-side
     Route->>Prompt: buildPrompt({cv, jd, locale})
     Prompt-->>Route: prompt string
-    Route->>Gemini: analyzeWithGemini(prompt)
-    loop retry up to 3x on 429/503
-        Gemini->>API: generateContent(prompt, RESPONSE_SCHEMA)
-        API-->>Gemini: LLMAnalysis JSON
+    Route->>AI: analyze(prompt)
+    loop each provider until one gives a valid reply
+        AI->>API: prompt + JSON schema
+        API-->>AI: analysis JSON
     end
-    Gemini-->>Route: LLMAnalysis
+    AI-->>Route: validated analysis
     Route->>Route: computeMatchScore
     Route-->>Page: {match_score, matched_skills, missing_skills, learning_plan}
     Page->>Result: pass result prop
@@ -568,7 +571,7 @@ DOCS.setup = `# Setup Guide — JobGap
 | Node.js | >= 18 | \`node --version\` | [nodejs.org](https://nodejs.org/) |
 | npm | >= 8 (bundled with Node) | \`npm --version\` | Comes with Node.js |
 | Git | any | \`git --version\` | [git-scm.com](https://git-scm.com/) |
-| Gemini API key | — | — | [aistudio.google.com](https://aistudio.google.com/app/apikey) (free tier works) |
+| Ollama | recent | \`ollama --version\` | [ollama.com](https://ollama.com/) (free, no key, no quota) |
 
 ---
 
@@ -603,9 +606,15 @@ npm list next react @google/genai
 
 ---
 
-## 3. Configure Environment Variables
+## 3. Set Up the AI Model
 
-Create \`.env.local\` in the project root (\`examples/jobgap/.env.local\`):
+Download the default local model (just under 10 GB) and keep Ollama running:
+
+\`\`\`bash
+ollama pull gemma4
+\`\`\`
+
+No environment variables are needed for this. To use a smaller model or a cloud provider, create \`.env.local\` in the project root (\`examples/jobgap/.env.local\`):
 
 **macOS / Linux:**
 \`\`\`bash
@@ -617,9 +626,12 @@ touch .env.local
 New-Item -Name .env.local -ItemType File
 \`\`\`
 
-Add the following content:
+Add only the lines you need:
 
 \`\`\`env
+# Smaller local model (pull it first)
+OLLAMA_MODEL=gemma4:e2b
+# Or a cloud fallback
 GEMINI_API_KEY=your-actual-key-here
 \`\`\`
 
@@ -627,15 +639,20 @@ GEMINI_API_KEY=your-actual-key-here
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| \`GEMINI_API_KEY\` | Yes | — | Google Gemini API key. Never commit this value. |
-| \`GEMINI_MODEL\` | No | \`gemini-3.6-flash\` | Primary model name. |
-| \`GEMINI_FALLBACK_MODEL\` | No | (none) | Fallback model tried once if primary exhausts 3 retries (e.g. \`gemini-2.0-flash-lite\`). |
+| \`AI_PROVIDER\` | No | Ollama, then keyed cloud providers | Comma-separated provider order: \`ollama\`, \`gemini\`, \`openrouter\`. |
+| \`OLLAMA_MODEL\` | No | \`gemma4\` | Local model. Must support images for JD upload. |
+| \`OLLAMA_BASE_URL\` | No | \`http://localhost:11434\` | Ollama address. |
+| \`OPENROUTER_API_KEY\` | For OpenRouter | — | OpenRouter API key. Never commit this value. |
+| \`OPENROUTER_MODEL\` | No | \`openrouter/free\` | OpenRouter model name. |
+| \`GEMINI_API_KEY\` | For Gemini | — | Google Gemini API key. Never commit this value. |
+| \`GEMINI_MODEL\` | No | \`gemini-3.5-flash-lite\` | Primary model name. |
+| \`GEMINI_FALLBACK_MODEL\` | No | (none) | Fallback model tried once if primary exhausts 3 retries. |
 
-All variables are read server-side in \`src/lib/gemini.ts\` only. They are never exposed to the browser.
+All variables are read server-side in \`src/lib/ai.ts\` and \`src/lib/gemini.ts\` only. They are never exposed to the browser.
 
 \`.env.local\` is git-ignored by default.
 
-> **Note:** \`.env.local.example\` is not present in this repo. Create \`.env.local\` manually with the content above.
+> **Note:** \`.env.local.example\` lists every variable. When deployed (e.g. Vercel), the server cannot reach Ollama on your laptop, so set a cloud key there.
 
 ---
 
@@ -678,7 +695,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 **Quick smoke test:**
 1. Go to \`http://localhost:3000/\`
 2. Click **"Try Sample"** — demo CV and JD populate automatically
-3. Click **"Analyze"** — wait 2–5 seconds
+3. Click **"Analyze"** — wait a few seconds with a cloud provider, longer with a local model
 4. You should see a match-score badge, skill chips, and a learning plan table ✅
 
 ---
@@ -688,9 +705,10 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | Symptom | Likely Cause | Fix |
 |---|---|---|
 | Page shows nothing at \`:3000\` | Dev server not running | Run \`npm run dev\` in the \`examples/jobgap\` directory |
-| \`Error: GEMINI_API_KEY is not set\` | \`.env.local\` missing or key absent | Create \`.env.local\` with \`GEMINI_API_KEY=<your-key>\` |
+| \`Cannot reach Ollama\` | Ollama is not running | Start the Ollama app or run \`ollama serve\` |
+| \`Ollama model "..." is not installed\` | Model not downloaded | Run \`ollama pull\` with the model name |
 | \`Error: listen EADDRINUSE :::3000\` | Port 3000 already in use | **macOS/Linux:** \`lsof -ti:3000 \\| xargs kill\` **Windows:** \`netstat -ano \\| findstr :3000\` then \`taskkill /PID <pid> /F\` |
-| \`Error 429 Too Many Requests\` from Gemini | Free-tier rate limit hit | Wait ~1 min; add \`GEMINI_FALLBACK_MODEL=gemini-2.0-flash-lite\` to \`.env.local\` |
+| \`Error 429 Too Many Requests\` from Gemini | Free-tier rate limit hit | Wait ~1 min, or until the daily quota resets; or use Ollama, which has no quota |
 | \`Cannot find module '@google/genai'\` | \`npm install\` not run or failed | Delete \`node_modules/\` and run \`npm install\` again |
 | TypeScript errors in editor | Stale IDE cache | Restart your editor; run \`npm run build\` to verify the TypeScript compiles |
 | \`localStorage\` tracker data lost | Different browser or incognito mode | Data is per-browser and not synced; use the same browser profile |
@@ -703,22 +721,23 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 npm test
 \`\`\`
 
-**Expected output (31 tests):**
+**Expected output:**
 \`\`\`
 PASS  src/__tests__/schema.test.ts
+PASS  src/__tests__/ai.test.ts
 PASS  src/__tests__/gemini.test.ts
 PASS  src/__tests__/storage.test.ts
 PASS  src/__tests__/extract-cv.test.ts
 PASS  src/__tests__/validateJd.test.ts
 PASS  src/__tests__/resources.test.ts
 
-Test Suites: 6 passed, 6 total
-Tests:       31 passed, 31 total
+Test Suites: 7 passed, 7 total
 \`\`\`
 
 | Suite | What it covers |
 |---|---|
 | \`schema.test.ts\` | \`AnalyzeOutputSchema\` — score range 0–100, priority enum, learning plan capped at 5 items |
+| \`ai.test.ts\` | Provider order, Ollama/OpenRouter requests, fallback, setup errors |
 | \`gemini.test.ts\` | \`callGeminiWithRetry\` — exponential backoff, 400 no-retry, fallback model, \`GeminiBusyError\` |
 | \`storage.test.ts\` | localStorage CRUD — add/update/delete \`Application\`, response-rate calculation |
 | \`extract-cv.test.ts\` | \`/api/extract-cv\` — 400/422 validation, real DOCX fixture parsing |
@@ -762,7 +781,7 @@ DOCS.tasks = `# Starter Tasks — JobGap
 
 **Difficulty:** Easy
 
-**Why it's a good first task:** Error handling UX is often neglected but high-value. You will trace the error path from \`GeminiBusyError\` in \`src/lib/gemini.ts\` through \`src/app/api/analyze/route.ts\` to the UI in \`src/app/page.tsx\`.
+**Why it's a good first task:** Error handling UX is often neglected but high-value. You will trace the error path from \`AiBusyError\` in \`src/lib/ai.ts\` through \`src/app/api/analyze/route.ts\` to the UI in \`src/app/page.tsx\`.
 
 **Files to touch:**
 - \`src/app/page.tsx\` — Render friendlier error text based on HTTP status code
@@ -770,7 +789,7 @@ DOCS.tasks = `# Starter Tasks — JobGap
 
 **What to do:**
 - Identify where \`setError()\` is called in \`page.tsx\` after a failed \`/api/analyze\` request
-- Map the 503 response (Gemini busy) to: "The AI is overloaded — please retry in 30 seconds."
+- Map the 503 response (AI busy) to: "The AI is overloaded — please retry in 30 seconds."
 - Map the 422 response to: "Your job description is incomplete. Check the Requirements field."
 - Map unexpected errors to a generic fallback message with a suggestion to check the API key
 - Test each path by temporarily returning different status codes in \`route.ts\` during development
@@ -828,7 +847,7 @@ DOCS.tasks = `# Starter Tasks — JobGap
 
 **What to do:**
 - Modify \`callGeminiWithRetry()\` in \`gemini.ts\` to return \`{ result: LLMAnalysis, attempts: number }\` instead of bare \`LLMAnalysis\`
-- Update \`analyzeWithGemini()\` and \`route.ts\` to propagate \`attempts\` and include it in the JSON response body
+- Update \`analyzeWithGemini()\`, \`analyze()\` in \`ai.ts\` and \`route.ts\` to propagate \`attempts\` and include it in the JSON response body
 - In \`page.tsx\`, while loading, display "Analyzing… (Attempt 1/3)" updating as the response arrives
 - Update \`gemini.test.ts\` to assert on the returned \`attempts\` count
 - Run \`npm test\` to ensure the retry and fallback tests still pass
